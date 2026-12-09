@@ -1749,6 +1749,10 @@ export namespace servers {
 	    memTotalMb?: number;
 	    diskUsedGb?: number;
 	    diskTotalGb?: number;
+	    netRxBytes?: number;
+	    netTxBytes?: number;
+	    netRxBps?: number;
+	    netTxBps?: number;
 	    // Go type: time
 	    metricsCheckedAt?: any;
 	    metricsStale: boolean;
@@ -1771,6 +1775,10 @@ export namespace servers {
 	        this.memTotalMb = source["memTotalMb"];
 	        this.diskUsedGb = source["diskUsedGb"];
 	        this.diskTotalGb = source["diskTotalGb"];
+	        this.netRxBytes = source["netRxBytes"];
+	        this.netTxBytes = source["netTxBytes"];
+	        this.netRxBps = source["netRxBps"];
+	        this.netTxBps = source["netTxBps"];
 	        this.metricsCheckedAt = this.convertValues(source["metricsCheckedAt"], null);
 	        this.metricsStale = source["metricsStale"];
 	        this.metricsError = source["metricsError"];

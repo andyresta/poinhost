@@ -28,6 +28,16 @@ type ServerStatus struct {
 	DiskUsedGB    float64 `json:"diskUsedGb,omitempty"`
 	DiskTotalGB   float64 `json:"diskTotalGb,omitempty"`
 
+	// Penghitung KUMULATIF dari /proc/net/dev, bukan laju. Disimpan apa
+	// adanya karena itulah yang dibaca dari server; lajunya dihitung dari
+	// selisih dua sampel (lihat hitungLajuJaringan).
+	NetRxBytes int64 `json:"netRxBytes,omitempty"`
+	NetTxBytes int64 `json:"netTxBytes,omitempty"`
+	// Laju dalam byte per detik, hasil selisih terhadap sampel sebelumnya.
+	// Nol di sampel PERTAMA sebuah server — belum ada pembandingnya.
+	NetRxBps float64 `json:"netRxBps,omitempty"`
+	NetTxBps float64 `json:"netTxBps,omitempty"`
+
 	MetricsCheckedAt time.Time `json:"metricsCheckedAt,omitempty"`
 	MetricsStale     bool      `json:"metricsStale"`
 	MetricsError     string    `json:"metricsError,omitempty"`

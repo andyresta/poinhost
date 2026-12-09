@@ -68,6 +68,10 @@ export function OverviewPanel({ serverId }: { serverId: string }) {
           <Stat label="CPU" value={status.cpuUsedPct != null ? `${Math.round(status.cpuUsedPct)}% dari ${status.cpuCores ?? '?'} core` : '—'} bar={status.cpuUsedPct} />
           <Stat label="Memori" value={status.memUsedMb != null ? `${status.memUsedMb} / ${status.memTotalMb} MB` : '—'} bar={memPct ?? undefined} />
           <Stat label="Disk /" value={status.diskUsedGb != null ? `${status.diskUsedGb} / ${status.diskTotalGb} GB` : '—'} bar={diskPct ?? undefined} />
+          {/* Tanpa bar: laju jaringan tidak punya batas atas yang diketahui,
+              jadi persentase akan mengarang pembanding yang tidak ada. */}
+          <Stat label="Jaringan" value={lajuJaringan(status)} />
+          <Stat label="Total transfer" value={totalTransfer(status)} />
         </div>
       )}
 
@@ -79,6 +83,36 @@ export function OverviewPanel({ serverId }: { serverId: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * Laju jaringan: turun / naik, dari selisih dua sampel.
+ *
+ * Sampel PERTAMA sebuah server belum punya pembanding, jadi lajunya memang
+ * belum diketahui — ditandai dengan "menunggu…", bukan "0 B/s" yang
+ * menyatakan sesuatu yang belum terukur.
+ */
+function lajuJaringan(status: { netRxBytes?: number; netRxBps?: number; netTxBps?: number }): string {
+  if (!status.netRxBytes) return '—';
+  if (status.netRxBps == null && status.netTxBps == null) return 'menunggu…';
+  return `↓ ${lajuSingkat(status.netRxBps ?? 0)}  ↑ ${lajuSingkat(status.netTxBps ?? 0)}`;
+}
+
+function totalTransfer(status: { netRxBytes?: number; netTxBytes?: number }): string {
+  if (!status.netRxBytes && !status.netTxBytes) return '—';
+  return `↓ ${ukuranSingkat(status.netRxBytes ?? 0)}  ↑ ${ukuranSingkat(status.netTxBytes ?? 0)}`;
+}
+
+function lajuSingkat(bps: number): string {
+  return `${ukuranSingkat(bps)}/s`;
+}
+
+function ukuranSingkat(b: number): string {
+  if (b < 1024) return `${Math.round(b)} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  if (b < 1024 * 1024 * 1024 * 1024) return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  return `${(b / 1024 / 1024 / 1024 / 1024).toFixed(2)} TB`;
 }
 
 function Stat({ label, value, bar }: { label: string; value: string; bar?: number }) {

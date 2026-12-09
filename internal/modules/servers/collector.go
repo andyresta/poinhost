@@ -354,6 +354,11 @@ func (c *Collector) probeOne(ctx context.Context, serverID string) (ServerStatus
 	} else {
 		id := cur.ID
 		connection := c.svc.ConnectionStatus(serverID)
+		// Laju jaringan dihitung SEBELUM cur ditimpa: penghitung sampel
+		// sebelumnya hanya ada di cur, dan `cur = *fresh` membuangnya.
+		if ok {
+			hitungLajuJaringan(&cur, fresh)
+		}
 		cur = *fresh
 		cur.ID = id
 		cur.Connection = connection
