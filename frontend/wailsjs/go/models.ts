@@ -1650,6 +1650,7 @@ export namespace servers {
 	    authType: string;
 	    keyPath?: string;
 	    password?: string;
+	    passphrase?: string;
 	    tags: string[];
 	    color: string;
 	    notes: string;
@@ -1669,6 +1670,7 @@ export namespace servers {
 	        this.authType = source["authType"];
 	        this.keyPath = source["keyPath"];
 	        this.password = source["password"];
+	        this.passphrase = source["passphrase"];
 	        this.tags = source["tags"];
 	        this.color = source["color"];
 	        this.notes = source["notes"];
@@ -1683,6 +1685,7 @@ export namespace servers {
 	    username: string;
 	    authType: string;
 	    keyPath?: string;
+	    hasPassphrase: boolean;
 	    tags: string[];
 	    color: string;
 	    notes: string;
@@ -1706,6 +1709,7 @@ export namespace servers {
 	        this.username = source["username"];
 	        this.authType = source["authType"];
 	        this.keyPath = source["keyPath"];
+	        this.hasPassphrase = source["hasPassphrase"];
 	        this.tags = source["tags"];
 	        this.color = source["color"];
 	        this.notes = source["notes"];

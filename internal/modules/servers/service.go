@@ -34,6 +34,13 @@ func vaultKeyForServerPassword(id string) string {
 	return "serverpass:" + id
 }
 
+// vaultKeyForServerPassphrase menyimpan passphrase private key, TERPISAH
+// dari password SSH: keduanya bisa dipakai bersamaan di mode key+password,
+// dan menaruhnya di satu kunci akan membuat yang satu menimpa yang lain.
+func vaultKeyForServerPassphrase(id string) string {
+	return "serverpassphrase:" + id
+}
+
 // migrateLegacyPasswords memindahkan password SSH yang masih tersimpan apa
 // adanya di kolom password_enc (versi poinhost sebelum vault ini ada) ke
 // secrets.Vault, lalu mengosongkan kolom itu — SEKALI jalan tiap startup,
@@ -93,14 +100,16 @@ func (s *Service) warmAll(list []*Server) {
 
 func (s *Service) registerToPool(srv *Server) {
 	password, _, _ := s.vault.Get(vaultKeyForServerPassword(srv.ID))
+	passphrase, _, _ := s.vault.Get(vaultKeyForServerPassphrase(srv.ID))
 	s.pool.RegisterServer(sshpool.ServerConfig{
-		ID:       srv.ID,
-		Host:     srv.Host,
-		Port:     srv.Port,
-		Username: srv.Username,
-		AuthType: srv.AuthType,
-		KeyPath:  srv.KeyPath,
-		Password: password,
+		ID:         srv.ID,
+		Host:       srv.Host,
+		Port:       srv.Port,
+		Username:   srv.Username,
+		AuthType:   srv.AuthType,
+		KeyPath:    srv.KeyPath,
+		Password:   password,
+		Passphrase: passphrase,
 	})
 }
 
@@ -160,6 +169,11 @@ func (s *Service) Save(req SaveServerRequest) (*Server, error) {
 	if req.Password != "" {
 		if err := s.vault.Set(vaultKeyForServerPassword(srv.ID), req.Password); err != nil {
 			return nil, fmt.Errorf("simpan password ke vault lokal: %w", err)
+		}
+	}
+	if req.Passphrase != "" {
+		if err := s.vault.Set(vaultKeyForServerPassphrase(srv.ID), req.Passphrase); err != nil {
+			return nil, fmt.Errorf("simpan passphrase ke vault lokal: %w", err)
 		}
 	}
 
@@ -287,9 +301,18 @@ func (s *Service) TrustHostKey(req SaveServerRequest, fingerprint string) error 
 // frontend tidak pernah menampilkan/mengirim ulang password lama, jadi kosong
 // di sini berarti "belum diganti", bukan "hapus password".
 func (s *Service) probeConfig(req SaveServerRequest) sshpool.ServerConfig {
+	// Mode gabungan JUGA memakai password, jadi pemeriksaannya tidak boleh
+	// hanya "password". Kalau terlewat, menguji koneksi dari form edit
+	// tanpa mengetik ulang password akan gagal di faktor kedua — dan
+	// pesannya akan terlihat seperti password yang salah.
+	pakaiPassword := req.AuthType == sshpool.AuthPassword || req.AuthType == sshpool.AuthKeyPassword
 	password := req.Password
-	if password == "" && req.ID != "" && req.AuthType == "password" {
+	if password == "" && req.ID != "" && pakaiPassword {
 		password, _, _ = s.vault.Get(vaultKeyForServerPassword(req.ID))
+	}
+	passphrase := req.Passphrase
+	if passphrase == "" && req.ID != "" {
+		passphrase, _, _ = s.vault.Get(vaultKeyForServerPassphrase(req.ID))
 	}
 
 	id := req.ID
@@ -303,12 +326,13 @@ func (s *Service) probeConfig(req SaveServerRequest) sshpool.ServerConfig {
 	}
 
 	return sshpool.ServerConfig{
-		ID:       id,
-		Host:     req.Host,
-		Port:     port,
-		Username: req.Username,
-		AuthType: req.AuthType,
-		KeyPath:  req.KeyPath,
-		Password: password,
+		ID:         id,
+		Host:       req.Host,
+		Port:       port,
+		Username:   req.Username,
+		AuthType:   req.AuthType,
+		KeyPath:    req.KeyPath,
+		Password:   password,
+		Passphrase: passphrase,
 	}
 }

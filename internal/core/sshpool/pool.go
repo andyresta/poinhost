@@ -15,8 +15,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +39,19 @@ const (
 )
 
 // ServerConfig menyimpan konfigurasi koneksi SSH satu server.
+// Tiga mode login, karena itulah yang benar-benar diminta sshd di luar sana.
+//
+// AuthKeyPassword bukan kemewahan: sshd dengan
+// `AuthenticationMethods publickey,password` menerima kunci, lalu TETAP
+// meminta password sebelum mengizinkan masuk. BiznetGio memakainya. Dengan
+// satu metode saja, apa pun yang dipilih user ditolak — kunci saja kurang,
+// password saja kurang.
+const (
+	AuthKey         = "key"
+	AuthPassword    = "password"
+	AuthKeyPassword = "key+password"
+)
+
 type ServerConfig struct {
 	ID       string
 	Host     string
@@ -45,6 +60,9 @@ type ServerConfig struct {
 	AuthType string
 	KeyPath  string
 	Password string
+	// Passphrase membuka private key yang terenkripsi. Kosong berarti
+	// kuncinya memang tidak terenkripsi.
+	Passphrase string
 }
 
 // PoolStatus menyimpan status koneksi pool per server.
@@ -482,30 +500,83 @@ func (p *Pool) reconnectBackoff(attempt int) time.Duration {
 	return 30 * time.Second
 }
 
+// buildAuthMethods menyusun metode autentikasi sesuai mode server.
+//
+// Untuk mode gabungan, KEDUANYA dikirim dalam satu daftar — dan itu sudah
+// cukup. Pustaka SSH-nya sendiri yang menangani sisanya: saat server
+// menjawab "partial success" (kunci diterima, tapi belum cukup), ia lanjut
+// ke metode berikutnya di daftar alih-alih menyerah. Jadi yang dulu kurang
+// bukan logika berlapis, melainkan sekadar metode kedua yang tidak pernah
+// ikut dikirim.
 func buildAuthMethods(cfg ServerConfig) ([]ssh.AuthMethod, error) {
-	switch cfg.AuthType {
-	case "password":
-		return []ssh.AuthMethod{ssh.Password(cfg.Password)}, nil
-	default:
-		keyPath := cfg.KeyPath
-		if keyPath == "" {
-			home, _ := os.UserHomeDir()
-			keyPath = home + "/.ssh/id_ed25519"
-		}
-		key, err := os.ReadFile(keyPath)
+	mode := normalizeAuthType(cfg.AuthType)
+
+	var methods []ssh.AuthMethod
+	if mode == AuthKey || mode == AuthKeyPassword {
+		signer, err := loadSigner(cfg)
 		if err != nil {
-			home, _ := os.UserHomeDir()
-			key, err = os.ReadFile(home + "/.ssh/id_rsa")
-			if err != nil {
-				return nil, fmt.Errorf("baca kunci SSH: %w", err)
-			}
+			return nil, err
 		}
-		signer, err := ssh.ParsePrivateKey(key)
-		if err != nil {
-			return nil, fmt.Errorf("parse kunci SSH: %w", err)
-		}
-		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+		methods = append(methods, ssh.PublicKeys(signer))
 	}
+	if mode == AuthPassword || mode == AuthKeyPassword {
+		methods = append(methods, ssh.Password(cfg.Password))
+	}
+	return methods, nil
+}
+
+// normalizeAuthType memetakan nilai tersimpan ke salah satu dari tiga mode.
+//
+// Apa pun yang tidak dikenal jatuh ke AuthKey, sama seperti cabang `default`
+// versi sebelumnya: baris server yang ditulis poinhost lama tidak boleh
+// mendadak gagal menyambung hanya karena nilainya tidak kita kenali.
+func normalizeAuthType(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case AuthPassword:
+		return AuthPassword
+	case AuthKeyPassword:
+		return AuthKeyPassword
+	default:
+		return AuthKey
+	}
+}
+
+// loadSigner membaca private key, membuka enkripsinya bila ada passphrase.
+func loadSigner(cfg ServerConfig) (ssh.Signer, error) {
+	keyPath := cfg.KeyPath
+	if keyPath == "" {
+		home, _ := os.UserHomeDir()
+		keyPath = home + "/.ssh/id_ed25519"
+	}
+	key, err := os.ReadFile(keyPath)
+	if err != nil {
+		home, _ := os.UserHomeDir()
+		key, err = os.ReadFile(home + "/.ssh/id_rsa")
+		if err != nil {
+			return nil, fmt.Errorf("baca kunci SSH: %w", err)
+		}
+	}
+
+	if pass := strings.TrimSpace(cfg.Passphrase); pass != "" {
+		signer, err := ssh.ParsePrivateKeyWithPassphrase(key, []byte(pass))
+		if err != nil {
+			return nil, fmt.Errorf("membuka kunci SSH dengan passphrase: %w", err)
+		}
+		return signer, nil
+	}
+
+	signer, err := ssh.ParsePrivateKey(key)
+	if err != nil {
+		// Kunci terenkripsi punya pesannya sendiri. Galat mentah pustaka
+		// berbunyi "this private key is passphrase protected", yang benar
+		// tapi tidak memberi tahu di mana passphrase-nya diisi.
+		var perlu *ssh.PassphraseMissingError
+		if errors.As(err, &perlu) {
+			return nil, fmt.Errorf("kunci SSH %s terenkripsi — isi passphrase-nya di pengaturan server", keyPath)
+		}
+		return nil, fmt.Errorf("parse kunci SSH: %w", err)
+	}
+	return signer, nil
 }
 
 func (sp *serverPool) closeAll() {

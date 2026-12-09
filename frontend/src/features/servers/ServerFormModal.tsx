@@ -22,6 +22,7 @@ function toRequest(server?: servers.Server): servers.SaveServerRequest {
     authType: server?.authType ?? 'key',
     keyPath: server?.keyPath ?? '',
     password: '',
+    passphrase: '',
     tags: server?.tags ?? [],
     color: server?.color ?? COLOR_SWATCHES[0],
     notes: server?.notes ?? '',
@@ -59,11 +60,16 @@ export function ServerFormModal({
 
   const canSave = mode === 'edit' || testState === 'ok';
 
+  // Mode gabungan memunculkan KEDUA field, jadi yang ditanyakan bukan "mode
+  // apa" melainkan "apakah mode ini memakai kunci / password".
+  const pakaiKey = form.authType === 'key' || form.authType === 'key+password';
+  const pakaiPassword = form.authType === 'password' || form.authType === 'key+password';
+
   function update<K extends keyof servers.SaveServerRequest>(key: K, value: servers.SaveServerRequest[K]) {
     setForm((f) => ({ ...f, [key]: value }));
     // Field koneksi berubah setelah tes lolos -> tes jadi tidak valid lagi,
     // jangan biarkan Save tetap "hijau" untuk kredensial yang belum dites.
-    if (['host', 'port', 'username', 'authType', 'keyPath', 'password'].includes(key as string)) {
+    if (['host', 'port', 'username', 'authType', 'keyPath', 'password', 'passphrase'].includes(key as string)) {
       setTestState('idle');
     }
   }
@@ -177,31 +183,59 @@ export function ServerFormModal({
 
           <section className="form-section">
             <h3>{t('srv.auth')}</h3>
+            {/* Tiga mode, bukan dua. Sebagian penyedia — BiznetGio salah
+                satunya — menyetel `AuthenticationMethods publickey,password`,
+                yang menerima kunci lalu TETAP meminta password. Dengan dua
+                pilihan saja, server seperti itu tidak bisa dipakai sama
+                sekali: kunci saja kurang, password saja kurang. */}
             <div className="segmented">
-              <button
-                className={`segmented__item${form.authType === 'key' ? ' segmented__item--active' : ''}`}
-                onClick={() => update('authType', 'key')}
-              >
-                SSH Key
-              </button>
-              <button
-                className={`segmented__item${form.authType === 'password' ? ' segmented__item--active' : ''}`}
-                onClick={() => update('authType', 'password')}
-              >
-                Password
-              </button>
+              {(
+                [
+                  ['key', 'SSH Key'],
+                  ['password', 'Password'],
+                  ['key+password', t('srv.authBoth')],
+                ] as const
+              ).map(([nilai, label]) => (
+                <button
+                  key={nilai}
+                  className={`segmented__item${form.authType === nilai ? ' segmented__item--active' : ''}`}
+                  onClick={() => update('authType', nilai)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {form.authType === 'key' ? (
-              <label className="form-field">
-                <span>{t('srv.privateKeyPath')}</span>
-                <input
-                  value={form.keyPath}
-                  onChange={(e) => update('keyPath', e.target.value)}
-                  placeholder={t('srv.keyPathPlaceholder')}
-                />
-              </label>
-            ) : (
+            {pakaiKey && (
+              <>
+                <label className="form-field">
+                  <span>{t('srv.privateKeyPath')}</span>
+                  <input
+                    value={form.keyPath}
+                    onChange={(e) => update('keyPath', e.target.value)}
+                    placeholder={t('srv.keyPathPlaceholder')}
+                  />
+                </label>
+                {/* Opsional: hanya terpakai kalau kuncinya memang
+                    terenkripsi. Dikosongkan saat mengedit berarti "tidak
+                    diubah", sama seperti password. */}
+                <label className="form-field">
+                  <span>
+                    {t('srv.passphrase')}
+                    {mode === 'edit' ? t('srv.passwordUnchanged') : ''}
+                  </span>
+                  <input
+                    type="password"
+                    value={form.passphrase}
+                    onChange={(e) => update('passphrase', e.target.value)}
+                    placeholder={t('srv.passphrasePlaceholder')}
+                    autoComplete="new-password"
+                  />
+                </label>
+              </>
+            )}
+
+            {pakaiPassword && (
               <label className="form-field">
                 <span>
                   Password
